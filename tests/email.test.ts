@@ -59,3 +59,36 @@ describe("useful briefing emails", () => {
     expect(sourceChecksIncomplete({status:"success", finishedAt: new Date("2026-09-16T09:00:00Z")}, now)).toBe(true);
   });
 });
+
+describe("top news newsletter", () => {
+  const story = (headline: string) => ({ headline, summary: `${headline} summary.`, whyItMatters: `${headline} matters.`, buzz: "Trending on X", sources: [{ name: "Reuters", url: `https://www.reuters.com/${encodeURIComponent(headline)}` }] });
+  const topNews = (overrides: Record<string, unknown> = {}) => ({ version: 1, provider: "xai", generatedAt: "2026-12-13T13:00:00Z", topics: { finance: [story("Fed holds rates"), story("Stocks rally")], ai: [story("New model launch")], tesla: [] }, failed: ["tesla"], ...overrides });
+
+  it("leads with top news by topic, adds channel stories after, and notes a missing topic", () => {
+    vi.stubEnv("APP_BASE_URL", "https://daily.example.com");
+    const briefing = ready();
+    const payload = buildEmailPayload(report({ structuredJson: { ...briefing, topNews: topNews() } }));
+    expect(payload.sendable).toBe(true);
+    expect(payload.subject).toBe("Daily Pulse: Fed holds rates");
+    expect(payload.html.indexOf("FINANCE")).toBeLessThan(payload.html.indexOf("FROM YOUR CHANNELS"));
+    expect(payload.html).toContain("Why it matters:");
+    expect(payload.html).toContain('href="https://www.reuters.com/New%20model%20launch"');
+    expect(payload.html).toContain("Couldn't load today's Tesla stories.");
+    expect(payload.text).toContain("2. Stocks rally");
+    expect(payload.text).toContain(briefing.stories[0].headline);
+  });
+
+  it("still sends top news when channel checks failed, and escapes model output", () => {
+    const news = topNews({ topics: { finance: [{ ...story('<script>x</script>'), sources: [{ name: "Bad", url: "javascript:alert(1)" }, { name: "AP", url: "https://apnews.com/a" }] }], ai: [], tesla: [] }, failed: [] });
+    const payload = buildEmailPayload(report({ structuredJson: { ...ready(), status: "source_error", topNews: news } }));
+    expect(payload.kind).toBe("briefing");
+    expect(payload.html).not.toContain("<script>");
+    expect(payload.html).not.toContain('href="javascript:');
+    expect(payload.html).not.toContain("FROM YOUR CHANNELS");
+  });
+
+  it("ignores malformed top news and falls back to channel behavior", () => {
+    const payload = buildEmailPayload(report({ structuredJson: { ...ready(), status: "source_error", topNews: { version: 1, topics: "nope" } } }));
+    expect(payload.kind).toBe("notice");
+  });
+});

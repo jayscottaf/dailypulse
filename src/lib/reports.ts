@@ -10,9 +10,12 @@ import { logError } from "@/lib/errors";
 import { buildFeedbackProfile } from "@/lib/feedback";
 import { summarizeUnsummarizedRecentVideos, videosForReport } from "@/lib/ingestion";
 import { createReportSlug, todayIso } from "@/lib/slug";
+import { fetchTopNews } from "@/lib/top-news";
 
 export async function generateDailyReport(reportDate = todayIso()) {
   const db = getDb();
+  // Runs alongside channel summarization and briefing generation to stay within the function time limit.
+  const topNewsPromise = fetchTopNews(reportDate);
   await summarizeUnsummarizedRecentVideos(false, 4);
   const reportInput = await videosForReport(72, reportDate);
   const since = new Date(`${reportDate}T00:00:00Z`);
@@ -22,6 +25,7 @@ export async function generateDailyReport(reportDate = todayIso()) {
 
   try {
     const generated = await generateDailyReportMarkdown(reportDate, reportInput, feedbackProfile, priorCoverage(previous), sourceChecksIncomplete(lastRun), reader);
+    const structuredJson = { ...generated.structuredJson, topNews: await topNewsPromise };
     const slug = createReportSlug(reportDate);
     const sourceVideoIds = reportInput.map((row) => row.video.id);
 
@@ -33,7 +37,7 @@ export async function generateDailyReport(reportDate = todayIso()) {
         slug,
         summaryPreview: generated.summaryPreview,
         fullMarkdown: generated.fullMarkdown,
-        structuredJson: generated.structuredJson,
+        structuredJson,
         sourceVideoIds,
         tags: generated.tags,
       })
@@ -43,7 +47,7 @@ export async function generateDailyReport(reportDate = todayIso()) {
           title: generated.title,
           summaryPreview: generated.summaryPreview,
           fullMarkdown: generated.fullMarkdown,
-          structuredJson: generated.structuredJson,
+          structuredJson,
           sourceVideoIds,
           tags: generated.tags,
           generatedAt: new Date(),

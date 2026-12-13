@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isPaywalled, parseStories } from "../src/lib/top-news";
+import { grokFeedDocId, isPaywalled, parseGrokFeed, parseStories } from "../src/lib/top-news";
 
 const item = (headline: string, ...urls: string[]) => ({ headline, summary: "s", whyItMatters: "w", buzz: "b", sources: urls.map(url => ({ name: "Outlet", url })) });
 
@@ -19,5 +19,29 @@ describe("paywalled sources", () => {
     ] }));
     expect(stories.map(story => story.headline)).toEqual(["Mixed", "Free one", "Free two"]);
     expect(stories[0].sources.map(source => source.url)).toEqual(["https://www.reuters.com/c"]);
+  });
+});
+
+describe("Grok feed doc", () => {
+  const doc = (date: string) => `﻿{"date":"${date}","finance":[${JSON.stringify(item("Fed holds", "https://www.reuters.com/a"))}],"ai":[${JSON.stringify(item("Paywalled only", "https://www.theverge.com/b"))}],"tesla":[${JSON.stringify(item("Robotaxi", "https://electrek.co/c"))}]}`;
+
+  it("reads today's doc per topic and applies the paywall filter", () => {
+    const feed = parseGrokFeed(doc("2026-12-14"), "2026-12-14");
+    expect(feed?.finance?.map(story => story.headline)).toEqual(["Fed holds"]);
+    expect(feed?.ai).toEqual([]);
+    expect(feed?.tesla?.[0].sources[0].url).toBe("https://electrek.co/c");
+  });
+
+  it("ignores a stale doc and tolerates curly quotes from Google Docs", () => {
+    expect(parseGrokFeed(doc("2026-12-13"), "2026-12-14")).toBeNull();
+    const curly = doc("2026-12-14").replace(/"/g, "“");
+    expect(parseGrokFeed(curly, "2026-12-14")?.finance?.length).toBe(1);
+  });
+
+  it("accepts a full Google Doc link or a bare id", () => {
+    const id = "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789";
+    expect(grokFeedDocId(`https://docs.google.com/document/d/${id}/edit?usp=sharing`)).toBe(id);
+    expect(grokFeedDocId(id)).toBe(id);
+    expect(grokFeedDocId("")).toBeNull();
   });
 });

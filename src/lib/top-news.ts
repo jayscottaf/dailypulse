@@ -22,7 +22,7 @@ export type TopNewsStory = z.infer<typeof topNewsStorySchema>;
 
 export const topNewsSchema = z.object({
   version: z.literal(1),
-  provider: z.enum(["xai", "openai"]),
+  provider: z.enum(["grok_feed", "xai", "openai"]),
   generatedAt: z.string(),
   topics: z.object({ finance: z.array(topNewsStorySchema), ai: z.array(topNewsStorySchema), tesla: z.array(topNewsStorySchema) }),
   failed: z.array(z.enum(["finance", "ai", "tesla"])).default([]),
@@ -79,13 +79,18 @@ Reply with JSON only, no prose, in exactly this shape:
   };
 }
 
-export function parseStories(text: string): TopNewsStory[] {
-  const trimmed = text.trim();
+// Tolerates code fences, surrounding prose, a byte-order mark, and the curly
+// quotes a Google Doc can introduce.
+function extractJson(text: string): Record<string, unknown> {
+  const trimmed = text.replace(/^\uFEFF/, "").trim();
   const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i)?.[1];
   const candidate = fenced ?? trimmed.slice(trimmed.indexOf("{"), trimmed.lastIndexOf("}") + 1);
-  const raw = JSON.parse(candidate) as { stories?: unknown[] };
+  try { return JSON.parse(candidate); } catch { return JSON.parse(candidate.replace(/[\u201C\u201D]/g, '"').replace(/[\u2018\u2019]/g, "'")); }
+}
+
+function storiesFrom(items: unknown): TopNewsStory[] {
   const seen = new Set<string>();
-  return (raw.stories ?? []).flatMap(item => {
+  return (Array.isArray(items) ? items : []).flatMap(item => {
     const record = item && typeof item === "object" ? item as Record<string, unknown> : {};
     const sources = (Array.isArray(record.sources) ? record.sources : []).flatMap(source => {
       const parsed = sourceSchema.safeParse(source);
@@ -98,6 +103,32 @@ export function parseStories(text: string): TopNewsStory[] {
     seen.add(key);
     return [story.data];
   }).slice(0, 3);
+}
+
+export function parseStories(text: string): TopNewsStory[] {
+  return storiesFrom(extractJson(text).stories);
+}
+
+// The Grok Bot routine overwrites one shared Google Doc each morning. A doc
+// dated any other day is stale and ignored so yesterday's news never resends.
+export function parseGrokFeed(text: string, date: string): Partial<Record<TopNewsTopic, TopNewsStory[]>> | null {
+  const raw = extractJson(text);
+  if (raw.date !== date) return null;
+  return Object.fromEntries(topNewsTopicKeys.map(topic => [topic, storiesFrom(raw[topic])]));
+}
+
+export function grokFeedDocId(value = process.env.GROK_FEED_DOC ?? "") {
+  return value.match(/\/d\/([\w-]{20,})/)?.[1] ?? (/^[\w-]{20,}$/.test(value.trim()) ? value.trim() : null);
+}
+
+async function readGrokFeed(date: string) {
+  const id = grokFeedDocId();
+  if (!id) return null;
+  const response = await fetch(`https://docs.google.com/document/d/${id}/export?format=txt`, { signal: AbortSignal.timeout(8_000), cache: "no-store" });
+  if (!response.ok) throw new Error(`Google Doc export ${response.status}. Is the doc shared as "Anyone with the link"?`);
+  const feed = parseGrokFeed(await response.text(), date);
+  if (!feed) throw new Error(`The Grok feed doc is not dated ${date}; the morning routine may not have run.`);
+  return feed;
 }
 
 function responseText(data: { output_text?: string; output?: { type?: string; content?: { type?: string; text?: string }[] }[] }) {
@@ -144,20 +175,26 @@ async function viaOpenAI(topic: TopNewsTopic, date: string) {
   return parseStories(response.output_text);
 }
 
-// Never throws: a topic that fails is recorded in `failed` and the email
-// simply leaves that section out.
+// Never throws: today's Grok feed doc is used first, any topic it lacks comes
+// from live search, and a topic that still fails is left out of the email.
 export async function fetchTopNews(date: string): Promise<TopNews> {
-  const provider = process.env.XAI_API_KEY ? "xai" : "openai";
-  const results = await Promise.allSettled(topNewsTopicKeys.map(topic => (provider === "xai" ? viaXai : viaOpenAI)(topic, date)));
+  const feed = await readGrokFeed(date).catch(async error => { await logError("top news (grok feed)", error, { date }); return null; });
+  const fallback = process.env.XAI_API_KEY ? "xai" : "openai";
   const topics = { finance: [], ai: [], tesla: [] } as TopNews["topics"];
   const failed: TopNewsTopic[] = [];
+  const missing = topNewsTopicKeys.filter(topic => {
+    const fromFeed = feed?.[topic] ?? [];
+    if (fromFeed.length) topics[topic] = fromFeed;
+    return !fromFeed.length;
+  });
+  const results = await Promise.allSettled(missing.map(topic => (fallback === "xai" ? viaXai : viaOpenAI)(topic, date)));
   await Promise.all(results.map(async (result, index) => {
-    const topic = topNewsTopicKeys[index];
+    const topic = missing[index];
     if (result.status === "fulfilled" && result.value.length) topics[topic] = result.value;
     else {
       failed.push(topic);
-      await logError(`top news (${provider}, ${topic})`, result.status === "rejected" ? result.reason : new Error("No stories returned."), { date });
+      await logError(`top news (${fallback}, ${topic})`, result.status === "rejected" ? result.reason : new Error("No stories returned."), { date });
     }
   }));
-  return { version: 1, provider, generatedAt: new Date().toISOString(), topics, failed };
+  return { version: 1, provider: missing.length < topNewsTopicKeys.length ? "grok_feed" : fallback, generatedAt: new Date().toISOString(), topics, failed };
 }

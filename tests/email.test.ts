@@ -92,3 +92,12 @@ describe("top news newsletter", () => {
     expect(payload.kind).toBe("notice");
   });
 });
+
+describe("stale feed note", () => {
+  it("flags top news carried over from an earlier day", () => {
+    const news = { version: 1, provider: "grok_feed", generatedAt: "2026-12-14T13:00:00Z", feedDate: "2026-12-12", stale: true, failed: [], topics: { finance: [{ headline: "Old", summary: "s", whyItMatters: "", buzz: "", sources: [{ name: "AP", url: "https://apnews.com/a" }] }], ai: [], tesla: [] } };
+    const payload = buildEmailPayload(report({ structuredJson: { ...ready(), topNews: news } }));
+    expect(payload.html).toContain("Not updated yet. These are the most recent top stories, from December 12, 2026.");
+    expect(payload.text).toContain("Not updated yet");
+  });
+});

@@ -79,7 +79,9 @@ export function buildEmailPayload(report: DailyReport) {
   const text: string[] = [`DAILY PULSE · ${weekday}, ${date}`];
   if (kind === "briefing" && topNews && newsCount) {
     const present = topNewsTopicKeys.filter(topic => topNews.topics[topic].length);
-    rows.push(`<tr><td style="padding:22px 28px;background:#f9fafb;border-bottom:1px solid ${RULE};font-family:${FONT}"><p style="margin:0 0 10px;font-size:12px;font-weight:700;letter-spacing:2px;color:${MUTED}">IN TODAY'S PULSE</p>${present.map(topic => `<p style="margin:0 0 7px;font-size:14px;line-height:1.45;color:${BODY}"><span style="display:inline-block;width:8px;height:8px;border-radius:4px;background:${TOPIC_STYLE[topic].color};margin-right:8px"></span><strong style="color:${INK}">${TOP_NEWS_TOPICS[topic].label}:</strong> ${escapeHtml(topNews.topics[topic][0].headline)}</p>`).join("")}</td></tr>`);
+    const staleNote = topNews.stale && topNews.feedDate ? `Not updated yet. These are the most recent top stories, from ${formatReportDate(topNews.feedDate)}.` : "";
+    if (staleNote) text.push(staleNote);
+    rows.push(`<tr><td style="padding:22px 28px;background:#f9fafb;border-bottom:1px solid ${RULE};font-family:${FONT}"><p style="margin:0 0 10px;font-size:12px;font-weight:700;letter-spacing:2px;color:${MUTED}">IN TODAY'S PULSE</p>${staleNote ? `<p style="margin:0 0 12px;font-size:13px;line-height:1.5;color:#92400e;background:#fef3c7;border-radius:6px;padding:8px 12px">${escapeHtml(staleNote)}</p>` : ""}${present.map(topic => `<p style="margin:0 0 7px;font-size:14px;line-height:1.45;color:${BODY}"><span style="display:inline-block;width:8px;height:8px;border-radius:4px;background:${TOPIC_STYLE[topic].color};margin-right:8px"></span><strong style="color:${INK}">${TOP_NEWS_TOPICS[topic].label}:</strong> ${escapeHtml(topNews.topics[topic][0].headline)}</p>`).join("")}</td></tr>`);
     for (const topic of present) {
       rows.push(sectionBand(TOP_NEWS_TOPICS[topic].label, TOPIC_STYLE[topic].color, topic));
       topNews.topics[topic].forEach((story, index) => rows.push(newsStoryRow(story, index, topic, index === 0)));

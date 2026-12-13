@@ -105,15 +105,25 @@ function responseText(data: { output_text?: string; output?: { type?: string; co
   return (data.output ?? []).flatMap(item => item.type === "message" ? (item.content ?? []).flatMap(part => part.type === "output_text" && part.text ? [part.text] : []) : []).join("\n");
 }
 
+function shiftDate(date: string, days: number) {
+  const day = new Date(`${date}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() + days);
+  return day.toISOString().slice(0, 10);
+}
+
 async function viaXai(topic: TopNewsTopic, date: string) {
   const { system, user } = prompt(topic, date);
   const response = await fetch("https://api.x.ai/v1/responses", {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${process.env.XAI_API_KEY}` },
     body: JSON.stringify({
-      model: process.env.XAI_MODEL || "grok-4-1-fast",
+      model: process.env.XAI_MODEL || "grok-4.3",
       input: [{ role: "system", content: system }, { role: "user", content: user }],
-      tools: [{ type: "x_search" }, { type: "web_search" }],
+      tools: [
+        { type: "x_search", from_date: shiftDate(date, -1), to_date: shiftDate(date, 1) },
+        // The API accepts at most five excluded domains; the rest are filtered after the fact.
+        { type: "web_search", filters: { excluded_domains: ["wsj.com", "bloomberg.com", "ft.com", "theverge.com", "barrons.com"] } },
+      ],
     }),
     signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
   });

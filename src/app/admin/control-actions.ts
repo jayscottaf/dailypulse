@@ -52,3 +52,16 @@ export async function rebuildSearchAction(): Promise<ActionResult> {
     return "Search index rebuilt.";
   });
 }
+
+// Always sends, even if today's briefing already went out, so a regenerated
+// report can be checked in the inbox.
+export async function sendTestEmailAction(): Promise<ActionResult> {
+  return runAction("Test email", async () => {
+    await assertAdmin();
+    const report = await latestReport();
+    if (!report) throw new Error("No report available — generate one first.");
+    const result = await sendReportEmail(report.id, true);
+    revalidatePath("/admin");
+    return result.skipped ? `Email skipped: ${result.reason}` : "Test email accepted by the email provider.";
+  });
+}

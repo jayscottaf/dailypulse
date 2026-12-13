@@ -71,6 +71,7 @@ How to pick them:
 - Rank them from most to least discussed.
 - Confirm every story with at least one reputable news outlet that is free to read, and link to that coverage. Good free outlets: ${FREE_OUTLETS}.
 - Never link to paywalled sites such as Bloomberg, WSJ, Financial Times, Barron's, The New York Times, The Verge, Business Insider, The Information, Seeking Alpha or MarketWatch.
+- If a story broke on a paywalled site, search for a free version before giving up on it: the same article republished on Yahoo Finance, MSN or BNN Bloomberg, the original Reuters or AP wire story, or a free outlet's report on the same event. Drop the story only if no free coverage exists.
 - Drop rumors no outlet has reported. Each story must be a distinct event.
 
 Reply with JSON only, no prose, in exactly this shape:

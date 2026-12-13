@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { Mail, Newspaper, Play, Search } from "lucide-react";
+import { Mail, MailCheck, Newspaper, Play, Search } from "lucide-react";
 import { Button, type ButtonProps } from "@/components/ui/button";
 import { ActionStatus } from "@/components/app/action-status";
 import type { ActionResult } from "@/lib/action-result";
@@ -9,6 +9,7 @@ import {
   generateReportAction,
   rebuildSearchAction,
   runIngestionAction,
+  sendTestEmailAction,
   sendTodayEmailAction,
 } from "@/app/admin/control-actions";
 
@@ -25,6 +26,7 @@ const CONTROLS: ControlAction[] = [
   { key: "ingest", label: "Run ingestion now", pendingLabel: "Ingesting…", icon: Play, variant: "default", run: runIngestionAction },
   { key: "report", label: "Generate today's report", pendingLabel: "Generating…", icon: Newspaper, variant: "secondary", run: generateReportAction },
   { key: "email", label: "Send today's email", pendingLabel: "Sending…", icon: Mail, variant: "outline", run: sendTodayEmailAction },
+  { key: "test-email", label: "Send test email", pendingLabel: "Sending…", icon: MailCheck, variant: "outline", run: sendTestEmailAction },
   { key: "search", label: "Rebuild search index", pendingLabel: "Rebuilding…", icon: Search, variant: "outline", run: rebuildSearchAction },
 ];
 

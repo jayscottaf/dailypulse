@@ -38,6 +38,24 @@ export function topNewsCount(news: TopNews | null) {
   return news ? topNewsTopicKeys.reduce((total, topic) => total + news.topics[topic].length, 0) : 0;
 }
 
+// Subscription or hard-metered sites whose links are useless without an account.
+const PAYWALLED_HOSTS = [
+  "bloomberg.com", "wsj.com", "ft.com", "barrons.com", "nytimes.com", "washingtonpost.com", "economist.com",
+  "theinformation.com", "theverge.com", "wired.com", "theatlantic.com", "businessinsider.com", "fortune.com",
+  "seekingalpha.com", "marketwatch.com", "investors.com", "thetimes.co.uk", "telegraph.co.uk", "newyorker.com",
+  "semafor.com", "puck.news", "stratechery.com", "fool.com",
+];
+const PAYWALLED_PATHS = [/^(www\.)?cnbc\.com\/pro\//];
+const FREE_OUTLETS = "Reuters, AP, CNBC (not CNBC Pro), Yahoo Finance, CNN Business, BBC, The Guardian, Axios, TechCrunch, Ars Technica, Engadget, VentureBeat, Electrek, Teslarati, InsideEVs, Not a Tesla App, or the company's own announcement";
+
+export function isPaywalled(value: string) {
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase().replace(/^www\./, "");
+    return PAYWALLED_HOSTS.some(blocked => host === blocked || host.endsWith(`.${blocked}`)) || PAYWALLED_PATHS.some(pattern => pattern.test(url.hostname.toLowerCase() + url.pathname));
+  } catch { return true; }
+}
+
 // Hobby functions get 60 seconds in total and report generation runs alongside
 // this, so each topic gets one bounded attempt rather than retries.
 const CALL_TIMEOUT_MS = 42_000;
@@ -46,11 +64,13 @@ function prompt(topic: TopNewsTopic, date: string) {
   const { label, focus } = TOP_NEWS_TOPICS[topic];
   return {
     system: "You are a news editor building a morning briefing. You only report events that real news outlets have covered. You never give investment advice.",
-    user: `Today is ${date}. Find the 3 most talked-about ${label} stories of the last 24 hours. Scope: ${focus}
+    user: `Today is ${date}. Find the 5 most talked-about ${label} stories of the last 24 hours. Scope: ${focus}
 
 How to pick them:
 - Use X (Twitter) search to see which stories are getting the most discussion right now.
-- Confirm every story with at least one reputable news outlet (for example Reuters, Bloomberg, CNBC, WSJ, AP, The Verge, TechCrunch, Electrek) and link to that coverage.
+- Rank them from most to least discussed.
+- Confirm every story with at least one reputable news outlet that is free to read, and link to that coverage. Good free outlets: ${FREE_OUTLETS}.
+- Never link to paywalled sites such as Bloomberg, WSJ, Financial Times, Barron's, The New York Times, The Verge, Business Insider, The Information, Seeking Alpha or MarketWatch.
 - Drop rumors no outlet has reported. Each story must be a distinct event.
 
 Reply with JSON only, no prose, in exactly this shape:
@@ -58,7 +78,7 @@ Reply with JSON only, no prose, in exactly this shape:
   };
 }
 
-function parseStories(text: string): TopNewsStory[] {
+export function parseStories(text: string): TopNewsStory[] {
   const trimmed = text.trim();
   const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i)?.[1];
   const candidate = fenced ?? trimmed.slice(trimmed.indexOf("{"), trimmed.lastIndexOf("}") + 1);
@@ -68,7 +88,7 @@ function parseStories(text: string): TopNewsStory[] {
     const record = item && typeof item === "object" ? item as Record<string, unknown> : {};
     const sources = (Array.isArray(record.sources) ? record.sources : []).flatMap(source => {
       const parsed = sourceSchema.safeParse(source);
-      return parsed.success && /^https?:$/.test(new URL(parsed.data.url).protocol) ? [parsed.data] : [];
+      return parsed.success && /^https?:$/.test(new URL(parsed.data.url).protocol) && !isPaywalled(parsed.data.url) ? [parsed.data] : [];
     }).slice(0, 4);
     const story = topNewsStorySchema.safeParse({ ...record, sources });
     if (!story.success) return [];

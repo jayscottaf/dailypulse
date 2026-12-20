@@ -157,9 +157,10 @@ async function readLastGood() {
 }
 
 // Fetched server-side: the export URL redirects and doesn't allow browser CORS.
-// The doc is replaced daily, so cached copies live at most an hour.
+// Never cached: Next's time-based revalidation is stale-while-revalidate, so the
+// first read each morning (the 8am report) got the previous day's copy.
 async function fetchFeedDoc(id: string) {
-  const response = await fetch(`https://docs.google.com/document/d/${id}/export?format=txt`, { next: { revalidate: 3600 }, signal: AbortSignal.timeout(8_000) });
+  const response = await fetch(`https://docs.google.com/document/d/${id}/export?format=txt`, { cache: "no-store", signal: AbortSignal.timeout(8_000) });
   if (!response.ok) throw new Error(`Google Doc export returned ${response.status}. Is it shared as "Anyone with the link can view"?`);
   return response.text();
 }
